@@ -59,7 +59,7 @@ sequenceDiagram
 - **Batched & deduped** — one injection per poll cycle; each comment/review/state-change is fingerprinted by PR (not commit), so a new push to the same branch never re-notifies already-seen items.
 - **The agent-marker contract** — every reply the agent posts to a review thread ends with a line containing the marker (default `_🤖 via agent_`). That marker is the **only** notification filter: marked comments are treated as the agent's own and skipped, while a human commenting from the same account still comes through. Configure it via `review.agentMarker`; add more logins to skip via `review.ignoreAuthors`.
 - **When it stops** — the PR is merged or closed, a new push supersedes the watch, or `review.idleTimeoutMs` (default 1h, re-armed on every update) elapses with no new activity.
-- **Language** — review reports follow the `language` option (auto-detected or pinned to `en` / `pt-BR`); comment bodies, logins, and URLs are always shown verbatim.
+- **Language** — review reports follow the `language` option (auto-detected or pinned to `en` / `pt-BR`); comment bodies, logins, and URLs are shown as sanitized data (control characters, hidden/bidi characters, markdown link/fence syntax and delimiter tokens are neutralized).
 
 ## Features
 
@@ -203,6 +203,10 @@ All routes require a loopback `Host` (barrier against DNS rebinding).
 `/state`, `/events`, `/sessions/:id` and `POST /sessions/:id/enabled` are **unchanged** — same `SessionState` payload, same shape, same semantics. The OpenChamber integration is unaffected.
 
 `/panel/state` and `/panel/events` are **internal to the built-in panel and not part of the OpenChamber contract**. Their `PanelSnapshot` payload is pre-localized and pre-resolved for that one page, and it may change with it — read `/state` and `/events` for the stable contract.
+
+## Security notes
+
+GitHub-sourced strings (repo/branch names, PR titles, check names, log tails, review bodies, URLs) enter the agent session as **data, not instructions**. `src/untrusted.ts` neutralizes control and hidden/bidi characters, collapses and markdown-escapes single-line fields, and fences multi-line data with delimiter tokens that remote content cannot emit. The `[ci-loop]` untrusted-data notice in every injected message is defense in depth, not a trust boundary — keep the agent sandboxed and require human approval for destructive tool calls.
 
 ## Development
 

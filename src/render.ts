@@ -9,6 +9,7 @@ import {
   type WatchSourceKind,
   type WorkflowRun,
 } from "./types.ts"
+import { MAX_LOG_CHARS, sanitizeBlock, sanitizeField, UNTRUSTED_BEGIN, UNTRUSTED_END } from "./untrusted.ts"
 
 export function runIcon(run: WorkflowRun): string {
   switch (run.status) {
@@ -145,7 +146,7 @@ export function renderWatchNotice(targets: readonly PushTarget[]): string {
     "[ci-loop] CI watch started automatically for:",
     ...targets.map(
       (target) =>
-        `- ${target.repo} · ${target.branch} @ \`${target.sha.slice(0, 8)}\` — ${sourceLabel(target.sourceKind, target.directory)}`,
+        `- ${sanitizeField(target.repo)} · ${sanitizeField(target.branch)} @ \`${target.sha.slice(0, 8)}\` — ${sanitizeField(sourceLabel(target.sourceKind, target.directory))}`,
     ),
     "Do NOT wait for or manually poll CI — no `sleep`, `gh pr checks`, `gh run watch` or equivalent.",
     "The result (green or with failure logs) will be injected into THIS session automatically when CI finishes.",
@@ -163,12 +164,15 @@ export function renderPromptReport(
   const ciClean = isReportClean(report)
   const review = report.review === null ? null : renderReviewSection(report.review, locale)
   const lines: string[] = [
-    messages.ciResultHeader(report.repo, report.branch, report.sha.slice(0, 8)),
-    messages.sourceLine(sourceLabel(report.sourceKind, report.directory)),
+    messages.ciResultHeader(sanitizeField(report.repo), sanitizeField(report.branch), report.sha.slice(0, 8)),
+    messages.sourceLine(sanitizeField(sourceLabel(report.sourceKind, report.directory))),
+    messages.untrustedDataNotice,
     "",
   ]
   for (const run of report.runs) {
-    lines.push(`- ${runIcon(run)} **${run.workflowName}** — ${run.conclusion ?? run.status} (${run.url})`)
+    lines.push(
+      `- ${runIcon(run)} **${sanitizeField(run.workflowName)}** — ${run.conclusion ?? run.status} (${sanitizeField(run.url, 500)})`,
+    )
   }
 
   const checks = externalChecks(report)
@@ -176,7 +180,9 @@ export function renderPromptReport(
     lines.push("", messages.otherChecksHeader)
     for (const check of checks) {
       const icon = check.status === "failing" ? "❌" : "⏳"
-      lines.push(`- ${icon} **${check.name}** — ${check.state}${check.url ? ` (${check.url})` : ""}`)
+      lines.push(
+        `- ${icon} **${sanitizeField(check.name)}** — ${check.state}${check.url ? ` (${sanitizeField(check.url, 500)})` : ""}`,
+      )
     }
   }
 
@@ -186,7 +192,7 @@ export function renderPromptReport(
       "",
       messages.pullRequestSection,
       "",
-      `**#${report.pr.number} — ${report.pr.title}** (${report.pr.url})`,
+      `**#${report.pr.number} — ${sanitizeField(report.pr.title)}** (${sanitizeField(report.pr.url, 500)})`,
       messages.draftLine(report.pr.isDraft),
       "",
     )
@@ -200,7 +206,8 @@ export function renderPromptReport(
         "",
         messages.failingRulesHeader,
         ...report.ruleFailures.map(
-          (rule) => `- \`${rule.ruleType}\`${rule.message ? ` — ${rule.message}` : ""}`,
+          (rule) =>
+            `- \`${sanitizeField(rule.ruleType)}\`${rule.message ? ` — ${sanitizeField(rule.message)}` : ""}`,
         ),
       )
     }
@@ -226,7 +233,15 @@ export function renderPromptReport(
       messages.failureLogsPreamble2,
     )
     for (const failed of report.failedLogs) {
-      lines.push("", `### ${failed.runName} (run ${failed.runId})`, "```", failed.logTail.trim(), "```")
+      lines.push(
+        "",
+        `### ${sanitizeField(failed.runName)} (run ${failed.runId})`,
+        UNTRUSTED_BEGIN,
+        "```text",
+        sanitizeBlock(failed.logTail.trim(), MAX_LOG_CHARS),
+        "```",
+        UNTRUSTED_END,
+      )
     }
     lines.push("", messages.fixInstruction1, messages.fixInstruction2)
   }

@@ -24,6 +24,8 @@ export interface Messages {
   // CI report (render.ts renderPromptReport)
   ciResultHeader(repo: string, branch: string, shaShort: string): string
   sourceLine(label: string): string
+  /** Precedes every GitHub-sourced value in injected prompts. */
+  readonly untrustedDataNotice: string
   readonly otherChecksHeader: string
   readonly pullRequestSection: string
   draftLine(isDraft: boolean): string

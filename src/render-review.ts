@@ -8,21 +8,24 @@ import type {
   ReviewSnapshot,
   ReviewThread,
 } from "./types.ts"
+import { quoteUntrusted, sanitizeField } from "./untrusted.ts"
 
 export type ReviewMessageContext = { readonly repo: string; readonly prNumber: number }
 export type ReviewReadiness = { readonly ready: boolean; readonly blockers: readonly string[] }
 
 function displayAuthor(login: string): string {
-  return login === "copilot-pull-request-reviewer" ? "Copilot" : login
+  return login === "copilot-pull-request-reviewer" ? "Copilot" : sanitizeField(login, 100)
 }
 
+/** Blockquoted GitHub text, delimited so it cannot be mistaken for plugin-authored instructions. */
 function quoteBody(body: string): readonly string[] {
-  return body.split("\n").map((line) => `> ${line}`)
+  return quoteUntrusted(body)
 }
 
 function itemLocation(path: string | null, line: number | null, messages: Messages): string {
   if (path === null) return messages.prConversationContext
-  return line === null ? path : `${path}:${line}`
+  const safePath = sanitizeField(path, 200)
+  return line === null ? safePath : `${safePath}:${line}`
 }
 
 type AuthorGroup = {
@@ -81,7 +84,7 @@ function statusChangeLines(delta: ReviewDelta, messages: Messages): readonly str
 
 /** The 3-line marker instruction block terminating messages A/B/C. */
 export function renderMarkerInstruction(marker: string, locale: Locale = "en"): readonly string[] {
-  return CATALOGS[locale].markerInstruction(marker).split("\n")
+  return CATALOGS[locale].markerInstruction(sanitizeField(marker, 100)).split("\n")
 }
 
 /** Template A: review update injected while CI is still running. */
@@ -94,7 +97,8 @@ export function renderMidCiReviewUpdate(
   const messages = CATALOGS[locale]
   const completed = update.runs.filter((run) => run.status === "completed").length
   const lines: string[] = [
-    messages.reviewMidCiHeader(ctx.repo, ctx.prNumber, completed, update.runs.length),
+    messages.reviewMidCiHeader(sanitizeField(ctx.repo), ctx.prNumber, completed, update.runs.length),
+    messages.untrustedDataNotice,
     "",
   ]
   let index = 0
@@ -106,7 +110,7 @@ export function renderMidCiReviewUpdate(
         messages.reviewUnresolvedItem(
           index,
           itemLocation(event.path, event.line, messages),
-          event.comment.url,
+          sanitizeField(event.comment.url, 500),
         ),
       )
       lines.push(...quoteBody(event.comment.body))
@@ -137,7 +141,11 @@ export function renderPostCiReviewUpdate(
   const messages = CATALOGS[locale]
   const bodiedReviews = delta.newReviews.filter((review) => review.body.trim() !== "")
   const entryCount = delta.newComments.length + bodiedReviews.length
-  const lines: string[] = [messages.reviewPostCiHeader(ctx.repo, ctx.prNumber), ""]
+  const lines: string[] = [
+    messages.reviewPostCiHeader(sanitizeField(ctx.repo), ctx.prNumber),
+    messages.untrustedDataNotice,
+    "",
+  ]
   if (entryCount > 0) {
     lines.push(messages.newCommentsSection(entryCount), "")
     let index = 0
@@ -146,7 +154,9 @@ export function renderPostCiReviewUpdate(
       if (group.review) lines.push(...quoteBody(group.review.body))
       for (const event of group.events) {
         index += 1
-        lines.push(`${index}. ${threadContext(event, snapshot, messages)} (${event.comment.url})`)
+        lines.push(
+          `${index}. ${threadContext(event, snapshot, messages)} (${sanitizeField(event.comment.url, 500)})`,
+        )
         lines.push(...quoteBody(event.comment.body))
       }
       lines.push("")
@@ -219,7 +229,7 @@ export function renderReviewSection(
         messages.reviewUnresolvedItem(
           index,
           itemLocation(event.path, event.line, messages),
-          event.comment.url,
+          sanitizeField(event.comment.url, 500),
         ),
       )
       lines.push(...quoteBody(event.comment.body))
