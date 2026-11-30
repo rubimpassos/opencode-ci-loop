@@ -146,6 +146,64 @@ describe("DashboardServer control routes", () => {
     expect(calls).toEqual([])
   })
 
+  it("rejects cross-origin and cross-site writes to the toggle", async () => {
+    const { control, calls } = fakeControl()
+    const base = startServer(control)
+
+    const crossOrigin = await fetch(`${base}/sessions/ses_abc/enabled`, {
+      method: "POST",
+      headers: { origin: "https://evil.example.com", "content-type": "application/json" },
+      body: JSON.stringify({ enabled: false }),
+    })
+    const crossSite = await fetch(`${base}/sessions/ses_abc/enabled`, {
+      method: "POST",
+      headers: { "sec-fetch-site": "cross-site", "content-type": "application/json" },
+      body: JSON.stringify({ enabled: false }),
+    })
+    const simpleRequest = await fetch(`${base}/sessions/ses_abc/enabled`, {
+      method: "POST",
+      headers: { origin: "https://evil.example.com", "content-type": "text/plain" },
+      body: JSON.stringify({ enabled: false }),
+    })
+
+    expect(crossOrigin.status).toBe(403)
+    expect(crossSite.status).toBe(403)
+    expect(simpleRequest.status).toBe(403)
+    expect(calls).toEqual([])
+  })
+
+  it("accepts same-origin JSON writes and non-browser clients without Origin", async () => {
+    const { control, calls } = fakeControl()
+    const base = startServer(control)
+
+    const sameOrigin = await fetch(`${base}/sessions/ses_abc/enabled`, {
+      method: "POST",
+      headers: { origin: base, "content-type": "application/json" },
+      body: JSON.stringify({ enabled: false }),
+    })
+    const nonBrowser = await fetch(`${base}/sessions/ses_xyz/enabled`, {
+      method: "POST",
+      body: JSON.stringify({ enabled: true }),
+    })
+
+    expect(sameOrigin.status).toBe(200)
+    expect(nonBrowser.status).toBe(200)
+    expect(calls).toEqual([
+      ["ses_abc", false],
+      ["ses_xyz", true],
+    ])
+  })
+
+  it("rejects malformed or oversized session ids", async () => {
+    const base = startServer(fakeControl().control)
+
+    const malformed = await fetch(`${base}/sessions/%ZZ`)
+    const oversized = await fetch(`${base}/sessions/${"a".repeat(257)}`)
+
+    expect(malformed.status).toBe(400)
+    expect(oversized.status).toBe(400)
+  })
+
   it("rejects wrong methods on control routes", async () => {
     const { control } = fakeControl()
     const base = startServer(control)

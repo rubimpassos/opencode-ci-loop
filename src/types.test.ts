@@ -35,6 +35,12 @@ describe("PluginConfigSchema", () => {
     })
   })
 
+  it("rejects a non-loopback dashboard host", () => {
+    expect(() => PluginConfigSchema.parse({ dashboard: { host: "0.0.0.0" } })).toThrow()
+    expect(() => PluginConfigSchema.parse({ dashboard: { host: "::" } })).toThrow()
+    expect(PluginConfigSchema.parse({ dashboard: { host: "::1" } }).dashboard.host).toBe("::1")
+  })
+
   it("rejects review.pollIntervalMs below 5000", () => {
     expect(() => PluginConfigSchema.parse({ review: { pollIntervalMs: 4999 } })).toThrow()
   })

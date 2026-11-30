@@ -170,7 +170,16 @@ export class DashboardServer {
     const sessionMatch = path.match(SESSION_PATH)
     const sessionID = sessionMatch?.[1]
     if (sessionID !== undefined) {
-      return this.controlRoute(request, decodeURIComponent(sessionID), Boolean(sessionMatch?.[2]))
+      let decoded: string
+      try {
+        decoded = decodeURIComponent(sessionID)
+      } catch {
+        return new Response("invalid session id", { status: 400 })
+      }
+      if (decoded.length === 0 || decoded.length > MAX_SESSION_ID_CHARS || hasControlChars(decoded)) {
+        return new Response("invalid session id", { status: 400 })
+      }
+      return this.controlRoute(request, decoded, Boolean(sessionMatch?.[2]))
     }
     switch (path) {
       case "/":
@@ -200,6 +209,14 @@ export class DashboardServer {
     if (!control) return new Response("not found", { status: 404 })
     if (isEnabledPath) {
       if (request.method !== "POST") return new Response("method not allowed", { status: 405 })
+      if (!isTrustedControlOrigin(request.headers, this.config.port)) {
+        return new Response("forbidden origin", { status: 403 })
+      }
+      // A browser that declares an Origin must also declare JSON; simple (no-preflight) writes
+      // cannot do that, and we deliberately do not answer CORS preflights.
+      if (request.headers.get("origin") !== null && !isJsonContentType(request.headers.get("content-type"))) {
+        return new Response("unsupported media type", { status: 415 })
+      }
       const parsed = EnabledBodySchema.safeParse(await request.json().catch(() => null))
       if (!parsed.success) return new Response("invalid body", { status: 400 })
       return Response.json(control.setEnabled(sessionID, parsed.data.enabled))
@@ -244,4 +261,37 @@ export function isAllowedHost(hostHeader: string | null, port: number): boolean 
   if (hostHeader === null) return false
   const allowed = [`127.0.0.1:${port}`, `localhost:${port}`, `[::1]:${port}`]
   return allowed.includes(hostHeader.toLowerCase())
+}
+
+const MAX_SESSION_ID_CHARS = 256
+
+function hasControlChars(value: string): boolean {
+  for (const char of value) {
+    const code = char.codePointAt(0) ?? 0
+    if (code < 0x20 || code === 0x7f) return true
+  }
+  return false
+}
+
+/**
+ * The Host check is a rebinding barrier, not an origin check: browsers set Host from the target
+ * URL, so a hostile page can address loopback directly. Reject browser-initiated writes unless the
+ * request says it came from this dashboard; non-browser clients (the extension host bridge, CLI)
+ * send no Origin and are allowed through.
+ */
+function isTrustedControlOrigin(headers: Headers, port: number): boolean {
+  const site = headers.get("sec-fetch-site")
+  if (site !== null && site !== "same-origin" && site !== "none") return false
+  const origin = headers.get("origin")
+  if (origin === null) return true
+  try {
+    const url = new URL(origin)
+    return (url.protocol === "http:" || url.protocol === "https:") && isAllowedHost(url.host, port)
+  } catch {
+    return false
+  }
+}
+
+function isJsonContentType(value: string | null): boolean {
+  return value !== null && /^application\/json(?:\s*;\s*charset=utf-8)?$/i.test(value.trim())
 }

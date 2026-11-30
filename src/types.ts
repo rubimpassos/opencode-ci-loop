@@ -248,6 +248,13 @@ export type LogLevel = (typeof LOG_LEVELS)[number]
  */
 export type LogSink = (level: LogLevel, message: string) => void
 
+/** The dashboard is a local diagnostic surface, never a remotely reachable service. */
+export const LOOPBACK_HOSTS = ["127.0.0.1", "localhost", "::1"] as const
+
+export function isLoopbackHost(host: string): boolean {
+  return (LOOPBACK_HOSTS as readonly string[]).includes(host.trim().toLowerCase())
+}
+
 export const PluginConfigSchema = z.object({
   autoWatch: z.boolean().default(true),
   pollIntervalMs: z.number().int().min(1000).default(15_000),
@@ -261,7 +268,10 @@ export const PluginConfigSchema = z.object({
   dashboard: z
     .object({
       enabled: z.boolean().default(true),
-      host: z.string().default("127.0.0.1"),
+      host: z
+        .string()
+        .refine(isLoopbackHost, "dashboard.host must be a loopback address")
+        .default("127.0.0.1"),
       port: z.number().int().min(1024).max(65535).default(4517),
     })
     .default({ enabled: true, host: "127.0.0.1", port: 4517 }),
