@@ -225,4 +225,21 @@ describe("resolvePushTargets", () => {
 
     expect(targets).toEqual([])
   })
+
+  it.each([
+    "http://evil.example/o/r.git",
+    "https://user:token@github.com/o/r.git",
+    "git@evil.example/o/r.git",
+    "https://github.com/o/r?next=evil.example",
+    "https://github.com/o/r/../../evil",
+  ])("skips an unsafe push remote: %s", async (remote) => {
+    const targets = await resolvePushTargets(
+      `To ${remote}\n * [new branch] HEAD -> feature\n`,
+      "git push",
+      {},
+      { exec: scriptedExec(SESSION_GIT), sessionDir: SESSION_DIR },
+    )
+
+    expect(targets).toEqual([])
+  })
 })

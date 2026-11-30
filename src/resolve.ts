@@ -1,6 +1,7 @@
 import { resolve } from "node:path"
 import { z } from "zod"
 import type { Exec } from "./gh.ts"
+import { isSafeRemoteHost, isSafeRemoteSlug, isSafeRemoteUrl, normalizeRemoteSlug } from "./remote.ts"
 import type { CommitSha, PushTarget, WatchSourceKind } from "./types.ts"
 
 export type ParsedPushUpdate = {
@@ -167,8 +168,9 @@ function classifySource(source: RepoLocation | null, session: RepoLocation | nul
 }
 
 function parseRemote(remoteUrl: string): Remote | null {
-  const scp = remoteUrl.match(/^git@([^:]+):(.+)$/)
+  const scp = remoteUrl.match(/^git@([^:/\s]+):(.+)$/)
   if (scp?.[1] !== undefined && scp[2] !== undefined) {
+    if (!isSafeRemoteHost(scp[1])) return null
     return remoteFromParts(scp[1], scp[2], `git@${scp[1]}:`)
   }
   let parsed: URL
@@ -178,16 +180,13 @@ function parseRemote(remoteUrl: string): Remote | null {
     if (error instanceof TypeError) return null
     throw error
   }
-  if (parsed.protocol !== "https:" && parsed.protocol !== "http:") return null
+  if (!isSafeRemoteUrl(parsed)) return null
   return remoteFromParts(parsed.host, parsed.pathname, `${parsed.protocol}//${parsed.host}/`)
 }
 
 function remoteFromParts(host: string, rawPath: string, prefix: string): Remote | null {
-  const path = rawPath
-    .replace(/^\/+/, "")
-    .replace(/\.git\/?$/, "")
-    .replace(/\/$/, "")
-  if (path.split("/").length !== 2 || path.includes(" ")) return null
+  const path = normalizeRemoteSlug(rawPath)
+  if (!isSafeRemoteSlug(path)) return null
   return {
     repo: `${host.toLowerCase()}/${path.toLowerCase()}`,
     repoUrl: `${prefix}${path}`,

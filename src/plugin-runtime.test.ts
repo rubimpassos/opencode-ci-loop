@@ -285,10 +285,15 @@ describe("isGitPush", () => {
     ["cd backend && git push", true],
     ["git -C /repo push origin main", true],
     ["git add . && git commit -m 'x' && git push", true],
+    ["git -c user.name=x push origin main", true],
+    ["git --no-pager -C /repo push origin main", true],
     ["git push --dry-run", false],
     ["git pull origin main", false],
     ["echo push", false],
     ["git status", false],
+    ["git commit -m 'push it'", false],
+    ["echo 'git push' > notes.txt", false],
+    ["git log --grep=push", false],
   ])("classifies %j as push=%p", (command, expected) => {
     expect(isGitPush(command)).toBe(expected)
   })

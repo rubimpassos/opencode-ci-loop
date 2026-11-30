@@ -35,11 +35,66 @@ export type RuntimeLease = WatchToolContext & {
 
 const SHARED_KEY = Symbol.for("opencode-ci-loop.shared")
 const holder: typeof globalThis & { [SHARED_KEY]?: Map<number, SharedCiLoop> } = globalThis
-const PUSH_PATTERN = /\bgit\b[^\n;|&]*\bpush\b/
 const PUSH_FAILURE_MARKERS = ["! [rejected]", "fatal:", "error: failed to push"] as const
 
+/** Global git options that consume the following token (e.g. `git -C /repo push`). */
+const GIT_OPTIONS_WITH_VALUE = new Set([
+  "-C",
+  "-c",
+  "--git-dir",
+  "--work-tree",
+  "--namespace",
+  "--super-prefix",
+])
+/** Global git flags with no value, which can appear before the subcommand. */
+const GIT_GLOBAL_FLAGS = new Set([
+  "--no-pager",
+  "--paginate",
+  "--bare",
+  "--no-replace-objects",
+  "--literal-pathspecs",
+  "--glob-pathspecs",
+])
+
+function commandSegments(command: string): readonly string[] {
+  return command.split(/[;&|\n]/)
+}
+
+function shellTokens(segment: string): readonly string[] {
+  return (segment.match(/(?:[^\s"']+|"[^"]*"|'[^']*')+/g) ?? []).map((token) =>
+    token.replace(/^["']|["']$/g, ""),
+  )
+}
+
+/** Token-aware detection: `push` must be git's subcommand, not merely a word in the command. */
 export function isGitPush(command: string): boolean {
-  return PUSH_PATTERN.test(command) && !command.includes("--dry-run")
+  for (const segment of commandSegments(command)) {
+    const tokens = shellTokens(segment)
+    if (tokens.includes("--dry-run")) return false
+    for (let index = 0; index < tokens.length; index += 1) {
+      if (tokens[index] !== "git") continue
+      let cursor = index + 1
+      while (cursor < tokens.length) {
+        const token = tokens[cursor] ?? ""
+        if (GIT_OPTIONS_WITH_VALUE.has(token)) {
+          cursor += 2
+          continue
+        }
+        if (
+          GIT_GLOBAL_FLAGS.has(token) ||
+          token.startsWith("--git-dir=") ||
+          token.startsWith("--work-tree=") ||
+          token.startsWith("-c=")
+        ) {
+          cursor += 1
+          continue
+        }
+        break
+      }
+      if (tokens[cursor] === "push") return true
+    }
+  }
+  return false
 }
 
 function notificationTarget(shared: SharedCiLoop, sessionID: SessionId): HostRegistration | undefined {

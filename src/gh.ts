@@ -1,5 +1,6 @@
 import { z } from "zod"
 import { parseReviewSnapshot, REVIEW_SNAPSHOT_QUERY } from "./gh-review.ts"
+import { isSafeRemoteHost, isSafeRemoteSlug, isSafeRemoteUrl, normalizeRemoteSlug } from "./remote.ts"
 import {
   type CiReport,
   type CommitSha,
@@ -173,8 +174,11 @@ function safeJson(text: string): unknown {
 }
 
 export function repoRef(repoUrl: string): { readonly host: string; readonly slug: string } | null {
-  const scp = repoUrl.match(/^git@([^:]+):(.+?)(?:\.git)?$/)
-  if (scp?.[1] !== undefined && scp[2] !== undefined) return { host: scp[1], slug: scp[2] }
+  const scp = repoUrl.match(/^git@([^:/\s]+):(.+?)(?:\.git)?$/)
+  if (scp?.[1] !== undefined && scp[2] !== undefined) {
+    if (!isSafeRemoteHost(scp[1]) || !isSafeRemoteSlug(scp[2])) return null
+    return { host: scp[1], slug: scp[2] }
+  }
   let parsed: URL
   try {
     parsed = new URL(repoUrl)
@@ -182,9 +186,8 @@ export function repoRef(repoUrl: string): { readonly host: string; readonly slug
     if (error instanceof TypeError) return null
     throw error
   }
-  const slug = parsed.pathname.replace(/^\/+/, "").replace(/\.git$/, "")
-  if (slug.split("/").length !== 2) return null
-  return { host: parsed.host, slug }
+  if (!isSafeRemoteUrl(parsed)) return null
+  return { host: parsed.host, slug: normalizeRemoteSlug(parsed.pathname) }
 }
 
 export function parseRunList(json: string): readonly WorkflowRun[] {
@@ -241,8 +244,14 @@ export class GhClient {
       this.directory,
     )
     const remote = pushRef.exitCode === 0 ? (pushRef.stdout.trim().split("/")[0] ?? "origin") : "origin"
-    const url = await this.run(["git", "remote", "get-url", remote])
-    this.repoUrl = url.stdout.trim().replace(/\.git$/, "")
+    const argv = ["git", "remote", "get-url", remote]
+    const url = await this.run(argv)
+    const candidate = url.stdout.trim().replace(/\.git$/, "")
+    // Never let an attacker-controlled remote turn into `gh -R` / `gh --hostname` arguments.
+    if (repoRef(candidate) === null) {
+      throw new GhError(argv, 1, `unsafe remote URL: ${candidate.slice(0, 200)}`)
+    }
+    this.repoUrl = candidate
     return this.repoUrl
   }
 

@@ -72,9 +72,16 @@ describe("repoRef", () => {
     expect(repoRef("git@github.com:o/r.git")).toEqual({ host: "github.com", slug: "o/r" })
   })
 
-  it("rejects URLs that are not owner/repo", () => {
+  it("rejects URLs that are not owner/repo or carry credentials", () => {
     expect(repoRef("https://github.com/only-owner")).toBeNull()
     expect(repoRef("not a url")).toBeNull()
+    expect(repoRef("https://user:token@github.com/o/r")).toBeNull()
+    expect(repoRef("http://evil.example/o/r")).toBeNull()
+    expect(repoRef("https://github.com/o/r?x=1")).toBeNull()
+  })
+
+  it("accepts a plain scp remote without credentials or query data", () => {
+    expect(repoRef("git@ghe.example.com:o/r.git")).toEqual({ host: "ghe.example.com", slug: "o/r" })
   })
 })
 
@@ -129,6 +136,15 @@ describe("GhClient", () => {
       "/repo",
     )
     expect(await client.pushRepoUrl()).toBe("https://github.com/o/r")
+  })
+
+  it("refuses an unsafe remote URL instead of passing it to gh", async () => {
+    const client = new GhClient(
+      scriptedExec({ "git remote get-url origin": "https://user:token@evil.example/o/r\n" }),
+      "/repo",
+    )
+
+    await expect(client.pushRepoUrl()).rejects.toThrow(GhError)
   })
 
   it("uses an explicit push repo without consulting the working directory", async () => {
