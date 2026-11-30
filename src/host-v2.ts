@@ -1,9 +1,22 @@
-import { appendFileSync, closeSync, fstatSync, ftruncateSync, mkdirSync, openSync } from "node:fs"
+import { appendFileSync, closeSync, constants, fstatSync, ftruncateSync, mkdirSync, openSync } from "node:fs"
 import { homedir } from "node:os"
 import { join } from "node:path"
 import type { Plugin } from "@opencode/plugin"
 import type { CiLoopHost, SessionModel } from "./host-port.ts"
 import { assertNever } from "./types.ts"
+
+/**
+ * Diagnostics are written into a state directory that may be influenced by other local processes.
+ * Never follow a pre-created symlink, and never append to a hardlinked or group/world-writable
+ * file: `gh` errors can contain credential-bearing URLs and tokens, so the file must stay private.
+ */
+const LOG_OPEN_FLAGS = constants.O_WRONLY | constants.O_APPEND | constants.O_CREAT | constants.O_NOFOLLOW
+const URL_CREDENTIALS = /([a-z][a-z0-9+.-]*:\/\/)[^/@\s]+@/gi
+const GH_TOKEN = /\bgh[pousr]_[A-Za-z0-9]{16,}\b|\bgithub_pat_[A-Za-z0-9_]{20,}\b/g
+
+function redact(message: string): string {
+  return message.replace(URL_CREDENTIALS, "$1[redacted]@").replace(GH_TOKEN, "[redacted]")
+}
 
 export type V2SessionApi = Pick<Plugin.Context["session"], "get" | "context" | "prompt" | "switchModel">
 type HostContext = {
@@ -81,10 +94,12 @@ export function createV2Host(
       // bounds the single file to 256 KiB, and leaves no handles/tasks to drain on unload.
       try {
         mkdirSync(stateDirectory, { recursive: true, mode: 0o700 })
-        const file = openSync(join(stateDirectory, "ci-loop-v2.log"), "a", 0o600)
+        const file = openSync(join(stateDirectory, "ci-loop-v2.log"), LOG_OPEN_FLAGS, 0o600)
         try {
-          const line = `${JSON.stringify({ time: new Date().toISOString(), level, message: message.slice(0, 4096) })}\n`
-          if (fstatSync(file).size + Buffer.byteLength(line) > 256 * 1024) ftruncateSync(file, 0)
+          const stats = fstatSync(file)
+          if (!stats.isFile() || stats.nlink !== 1 || (stats.mode & 0o777) !== 0o600) return
+          const line = `${JSON.stringify({ time: new Date().toISOString(), level, message: redact(message).slice(0, 4096) })}\n`
+          if (stats.size + Buffer.byteLength(line) > 256 * 1024) ftruncateSync(file, 0)
           appendFileSync(file, line)
         } finally {
           closeSync(file)

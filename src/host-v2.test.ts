@@ -1,5 +1,5 @@
 import { expect, it } from "bun:test"
-import { statSync, writeFileSync } from "node:fs"
+import { linkSync, readFileSync, statSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { SessionIdSchema } from "./host-port.ts"
 import { createV2Host } from "./host-v2.ts"
@@ -151,4 +151,39 @@ it("bounds diagnostics when the previous log fills its budget", async () => {
   expect(await Bun.file(file).json()).toMatchObject({ level: "error", message: "fixture failure" })
   expect(statSync(file).size).toBeLessThan(256 * 1024)
   expect(statSync(file).mode & 0o777).toBe(0o600)
+})
+
+it("never writes diagnostics through a symlink or a hardlink", async () => {
+  // Given a pre-created link pointing at another file in the state directory.
+  using fixture = v2Fixture()
+  const target = join(fixture.directory, "target.log")
+  const file = join(fixture.directory, "ci-loop-v2.log")
+  writeFileSync(target, "", { mode: 0o600 })
+  symlinkSync(target, file)
+  const host = createV2Host(fixture.ctx, fixture.directory)
+
+  // When an operator diagnostic is emitted.
+  await host.log("error", "must not land in the target")
+
+  // Then the target stays empty and the link is untouched.
+  expect(readFileSync(target, "utf8")).toBe("")
+  unlinkSync(file)
+  linkSync(target, file)
+  await host.log("error", "must not land in the hardlink")
+  expect(readFileSync(target, "utf8")).toBe("")
+})
+
+it("redacts credentials from diagnostic messages", async () => {
+  // Given an error carrying a token and a credential-bearing URL.
+  using fixture = v2Fixture()
+  const file = join(fixture.directory, "ci-loop-v2.log")
+  const host = createV2Host(fixture.ctx, fixture.directory)
+
+  await host.log("error", "fatal: https://user:secret@github.com/o/r ghp_abcdefghijklmnopqrstuvwxyz")
+
+  // Then neither the credential nor the token is persisted.
+  const line = readFileSync(file, "utf8")
+  expect(line).not.toContain("secret")
+  expect(line).not.toContain("ghp_abcdefghijklmnopqrstuvwxyz")
+  expect(line).toContain("[redacted]@github.com/o/r")
 })
