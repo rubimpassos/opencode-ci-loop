@@ -165,6 +165,17 @@ describe("DashboardServer control routes", () => {
     expect(response.status).toBe(404)
   })
 
+  it("serves the panel page with CSP and nosniff headers", async () => {
+    const base = startServer()
+
+    const response = await fetch(base)
+
+    expect(response.status).toBe(200)
+    expect(response.headers.get("content-security-policy")).toContain("default-src 'none'")
+    expect(response.headers.get("content-security-policy")).toContain("connect-src 'self'")
+    expect(response.headers.get("x-content-type-options")).toBe("nosniff")
+  })
+
   it("GET /state responds with the dashboard marker header", async () => {
     const base = startServer()
 

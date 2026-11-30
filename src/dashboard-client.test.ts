@@ -293,9 +293,31 @@ describe("dashboard client", () => {
 
     push(makeSnapshot([makeSession({ watches: [watch] })]))
 
-    expect(app()).toContain('<a href="https://codecov.io/x" target="_blank">codecov/patch</a>')
+    expect(app()).toContain(
+      '<a href="https://codecov.io/x" target="_blank" rel="noopener noreferrer">codecov/patch</a>',
+    )
     expect(app()).toContain("lint-external")
     expect(app()).toContain('<span class="state failing">failing</span>')
+  })
+
+  it("renders unsafe check and run URLs as plain text", () => {
+    const { push, app } = boot()
+    const watch = makeWatch({
+      runs: [{ name: "CI", url: "javascript:alert(1)", status: "completed", state: "success" }],
+      checks: [
+        { name: "evil", url: "data:text/html,<script>alert(1)</script>", state: "pending", failing: false },
+        { name: "userinfo", url: "https://user:pass@evil.example/x", state: "pending", failing: false },
+      ],
+    })
+
+    push(makeSnapshot([makeSession({ watches: [watch] })]))
+
+    expect(app()).not.toContain('href="javascript:')
+    expect(app()).not.toContain('href="data:')
+    expect(app()).not.toContain('href="https://user:pass@')
+    expect(app()).toContain('>CI<span class="state success">success</span>')
+    expect(app()).toContain("evil")
+    expect(app()).toContain("userinfo")
   })
 
   it("renders pt-BR chrome and blockers verbatim from the payload (S6)", () => {

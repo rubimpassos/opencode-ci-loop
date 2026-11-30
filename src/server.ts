@@ -42,6 +42,24 @@ const DASHBOARD_MARKER_HEADER = "x-ci-loop"
 const DASHBOARD_MARKER_VALUE = "dashboard"
 const MARKER_HEADERS = { [DASHBOARD_MARKER_HEADER]: DASHBOARD_MARKER_VALUE } as const
 
+/** Defense in depth for the loopback page: the inline script/style are intentional, nothing else is. */
+const DASHBOARD_PAGE_HEADERS = {
+  "content-type": "text/html; charset=utf-8",
+  "content-security-policy": [
+    "default-src 'none'",
+    "script-src 'unsafe-inline'",
+    "style-src 'unsafe-inline'",
+    "img-src 'self' data:",
+    "connect-src 'self'",
+    "object-src 'none'",
+    "base-uri 'none'",
+    "form-action 'none'",
+    "frame-ancestors 'none'",
+  ].join("; "),
+  "x-content-type-options": "nosniff",
+  "referrer-policy": "no-referrer",
+} as const
+
 export type BindTuning = {
   readonly retryMs: number
   /**
@@ -174,7 +192,7 @@ export class DashboardServer {
     }
     switch (path) {
       case "/":
-        return new Response(DASHBOARD_HTML, { headers: { "content-type": "text/html; charset=utf-8" } })
+        return new Response(DASHBOARD_HTML, { headers: DASHBOARD_PAGE_HEADERS })
       case "/state":
         return request.method === "HEAD"
           ? new Response(null, { headers: MARKER_HEADERS })

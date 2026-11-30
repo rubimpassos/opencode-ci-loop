@@ -17,15 +17,26 @@ let lastSnapshot = null;
 function esc(text) {
   return String(text).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 }
+function safeHref(raw) {
+  try {
+    const url = new URL(String(raw));
+    if ((url.protocol === "http:" || url.protocol === "https:") && url.hostname !== ""
+      && url.username === "" && url.password === "") return esc(url.href);
+  } catch (_) {}
+  return null;
+}
+function externalLink(raw, label) {
+  const href = safeHref(raw);
+  return href === null ? esc(label)
+    : '<a href="' + href + '" target="_blank" rel="noopener noreferrer">' + esc(label) + '</a>';
+}
 function runRow(run) {
   const icon = run.status === "in_progress" ? '<span class="spin">◐</span>' : (ICONS[run.status] ?? "");
-  return '<div class="run">' + icon + '<a href="' + esc(run.url) + '" target="_blank">'
-    + esc(run.name) + '</a><span class="state ' + esc(run.state) + '">' + esc(run.state) + "</span></div>";
+  return '<div class="run">' + icon + externalLink(run.url, run.name)
+    + '<span class="state ' + esc(run.state) + '">' + esc(run.state) + "</span></div>";
 }
 function checkRow(check) {
-  const name = check.url
-    ? '<a href="' + esc(check.url) + '" target="_blank">' + esc(check.name) + "</a>"
-    : esc(check.name);
+  const name = check.url ? externalLink(check.url, check.name) : esc(check.name);
   return '<div class="check">' + name
     + '<span class="state ' + esc(check.state) + '">' + esc(check.state) + "</span></div>";
 }
@@ -33,8 +44,7 @@ function failureRow(failure) {
   return "<details><summary>" + esc(failure.runName) + "</summary><pre>" + esc(failure.logTail) + "</pre></details>";
 }
 function prView(pr) {
-  let html = '<div class="pr">PR <a href="' + esc(pr.url) + '" target="_blank">#' + esc(pr.number)
-    + " — " + esc(pr.title) + "</a>"
+  let html = '<div class="pr">PR ' + externalLink(pr.url, "#" + pr.number + " — " + pr.title)
     + '<div class="verdict ' + (pr.ready ? "ready" : "blocked") + '">' + esc(pr.verdictLabel) + "</div>";
   if (pr.blockers.length > 0) {
     html += '<ul class="blockers">' + pr.blockers.map((blocker) => "<li>" + esc(blocker) + "</li>").join("") + "</ul>";
